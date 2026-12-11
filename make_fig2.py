@@ -15,4 +15,5 @@ cols = dict(zip(cls, ["#d62728", "#2a78d6", "#2ca02c", "#9467bd", "#eb6834", "#7
 for c in cls:
     m = d["class"].values == c; ax[1].scatter(T[m,0], T[m,1], s=14, c=cols[c], label=c)
 ax[1].set_xlabel("PC1"); ax[1].set_ylabel("PC2"); ax[1].legend(fontsize=7, ncol=2); ax[1].set_title("Champions on first two PCs (play stats),\ncolored by Riot class", fontsize=10)
-plt.tight_layout(); plt.savefig("fig2.png", dpi=200)
+plt.tight_layout(); dest = sys.argv[2] if len(sys.argv) > 2 else "fig2.png"
+plt.savefig(dest, dpi=200); print("saved", dest)

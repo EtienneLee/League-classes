@@ -1,5 +1,5 @@
 """Baseline: predict Riot's primary champion class from per-champion average stats.
-usage: python3 -I baseline.py <match_csv> <champion_json> <outdir> [nofinal]
+usage: python baseline.py <match_csv> <champion_json> <outdir> [nofinal]
 (add "nofinal" as the 4th argument to drop the 13 final_* stats)
 """
 import sys, json, warnings

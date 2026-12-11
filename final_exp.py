@@ -1,4 +1,4 @@
-"""Final experiments. usage: python3 -I final_exp.py <match_csv> <champion_json> <outdir>"""
+"""Final experiments. usage: python final_exp.py <match_csv> <champion_json> <outdir>"""
 import sys, json, os, warnings
 import numpy as np, pandas as pd
 from joblib import Parallel, delayed

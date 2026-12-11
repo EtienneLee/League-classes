@@ -1,0 +1,211 @@
+\documentclass{article}
+\usepackage{nips15submit_e,times}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+% TODO: replace with the final video URL, then open it in a private window to check it plays
+\newcommand{\videolink}{\textbf{[FINAL VIDEO LINK]}}
+
+\title{Do Riot's champion classes match how champions play?}
+\author{Etienne Lee \\ \texttt{etienne9@engineering.upenn.edu} \\ \small Five-minute video: \videolink}
+\nipsfinalcopy
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+League of Legends labels every champion with a class such as Fighter, Mage or Marksman. We ask: \emph{do Riot's classes match how champions are actually played?} Using 6{,}830 ranked games from one patch and one region (166 champions), we average per-minute stats per champion and compare supervised baselines (kNN and ridge logistic regression, tuned by nested cross-validation) with unsupervised PCA, K-means and hierarchical clustering. On 10 play stats, ridge reaches 0.74 accuracy (95\% interval 0.69 to 0.80), against 0.27 for the largest class and 0.64 for the champions' base stats from Riot's data files. A model that sees only each champion's share of games per lane reaches 0.66, and in a sensitivity check that divides each stat by its lane average, ridge falls to 0.54. Clusters found without labels agree weakly with Riot's classes (adjusted Rand index 0.24 for K-means with $k=6$) and about twice as strongly with each champion's main lane (0.50). In this sample, the play stats predict the primary class better than the largest-class reference and better than base stats, but their dominant structure is lane, not class.
+\end{abstract}
+
+\section{Introduction}
+Riot Games tags each champion with one or two classes, and players use these tags to choose and counter champions. The tags are a design decision. Like many games with large character rosters, League groups its champions into broad classes, which gives players a quick heuristic for what a champion is likely to do. Whether the groups also describe how champions behave in games is an empirical question, and it is the one we ask: \emph{how well do per-champion performance stats recover Riot's primary class?}
+
+The answer matters for two reasons. If the labels match play, they are a reliable shortcut for players and for people discussing balance. If they do not, the champions that sit far from their class show where a label misleads. We keep the claim modest: this is an exploration of one patch of ranked data from one region, not a statement about the game's design.
+
+We compare two kinds of method. A \emph{supervised baseline} sees the labels during training and shows how much class information the stats hold when labels are available. An \emph{unsupervised comparison} (PCA, K-means, hierarchical clustering) groups champions without labels, and we measure how well its groups line up with Riot's classes. The baseline gives a reference point for reading the clustering result. The two are different kinds of method, so a gap between them is expected and does not by itself show that either is poor.
+
+Lane is the main alternative explanation: classes are tied to the lanes they are played in, and lane shapes many stats. We use three reference inputs (lane shares alone, play stats divided by their lane average, and champions' base stats with no game data) and compare the clusters with each champion's main lane as well as with its class. Code is at \url{https://github.com/EtienneLee/League-classes}.
+
+\section{Related work}
+Several studies group League of Legends characters or players by behavior. Ong et al.~\cite{ong} cluster player behavior with K-means and DP-means and note that Riot's classes reflect design intent and need not reveal how players actually behave; their goal is predicting match outcomes from team composition, not testing the labels. In Dota 2, Eggert et al.~\cite{eggert} treat role identification as supervised classification and find logistic regression the most stable of several classifiers on 708 labeled players, and Demediuk et al.~\cite{demediuk} use ensemble clustering to identify hero roles from data instead of expert labels. We combine the two views on one question: the same stats feed a supervised baseline and unsupervised clustering, and we measure how far the designers' labels agree with each, with error bars and lane controls. Our unit is the champion, not the player, and we do not use match outcomes.
+
+\section{Data}
+\textbf{Match data.} We use the Kaggle dataset ``League of Legends Ranked Match Data (Season 15, EUN)'' \cite{kaggle}, released under CC BY-SA 4.0. It has 68{,}300 rows and 69 columns: one row per player per game, covering 6{,}830 ranked games and 170 champions. It contains no player names or IDs. Each row records the lane played; 3 rows have an invalid lane and are kept as their own category.
+
+\textbf{Labels.} Class labels come from Riot's Data Dragon \texttt{champion.json} for patch 15.3.1 \cite{riot}, used only as a label lookup under Riot's developer terms. We join to the match data by numeric champion id, which matched all 170 champions. We use the first listed tag as the primary class (129 of 170 champions have two tags).
+
+\textbf{Per-champion table.} We average each champion's stats over its games, so the unit of analysis is a champion. We drop 4 champions with fewer than 100 games (Nidalee, Kled, Rek'Sai, Ivern), leaving $N=166$. The classes are Fighter 45, Mage 37, Marksman 28, Tank 24, Assassin 16 and Support 16, so always guessing Fighter scores 27\%. There are no missing values.
+
+\textbf{Inputs.} The \emph{10 play stats} are kills, deaths, assists, damage taken and vision score, each per minute; KDA ratio; kill participation; gold per minute; damage per minute; and damage to champions per minute. The \emph{13 \texttt{final\_*} stats} are an end-of-game snapshot of the champion's character sheet (for example health, armor and attack damage); one of them is constant. These mix the champion's built-in numbers with its level and items, so they describe how it is built as well as how it is played. Because the question is about play, we lead with the 10 play stats and also report all 23. The \emph{base stats} use no game data: the 20 numeric stats per champion in \texttt{champion.json} (for example health, armor, attack range and their growth per level), minus 2 that are constant, leaving 18. We leave out Riot's hand-assigned \texttt{info} ratings (attack, defense, magic, difficulty) and resource type, which come close to restating the class. Base stats are a champion's starting numbers; they do not describe its abilities.
+
+\section{Method}
+\textbf{Baseline 1: kNN.} For each champion we find the $k$ nearest other champions by Euclidean distance on standardized inputs and take a majority vote of their primary classes. The grid is $k\in\{1,3,5,7,9,11,15,21\}$.
+
+\textbf{Baseline 2: ridge logistic regression.} Multinomial logistic regression with an $\ell_2$ penalty on standardized inputs. The grid is 11 log-spaced values of $C$ from $10^{-3}$ to $10^{2}$, where smaller $C$ means a stronger penalty. Both baselines use methods from the course, and all models are fitted with scikit-learn \cite{sklearn}.
+
+\textbf{Floor and reference.} The floor always predicts the largest class. A shuffled-label reference permutes the class labels across champions (keeping class sizes), runs the identical pipeline, and shows what accuracy looks like when there is no real relationship.
+
+\textbf{Reference inputs.} The same two models are run on three other input sets. (i) \emph{Lane only}: each champion's share of games in each lane. (ii) \emph{Lane-adjusted play stats}: in every game each of the 10 play stats is divided by the mean of that stat over all games in the same lane, then averaged per champion. This is a sensitivity check: it asks whether class signal survives when each stat is rescaled by its lane average. It does not separate role from every other factor. (iii) \emph{Base stats}, alone and joined with the play stats (28 inputs).
+
+\textbf{Clustering.} Standardized inputs, PCA keeping 90\% of the variance (4 components for the play stats, 10 for all 23 stats), then K-means (20 starts) and Ward hierarchical clustering. We report K-means with the silhouette choice of $k$ \cite{rousseeuw} (silhouette is highest at $k=2$: 0.55, against 0.32 at $k=6$) and with $k=6$, the number of Riot classes, plus Ward with $k=6$. We compare clusters with Riot's classes by the adjusted Rand index (ARI) \cite{hubert}, and with each champion's \emph{main lane}, the lane of most of its games (top 40, middle 35, support 34, jungle 33, bottom 24 champions). For scale, class and main lane agree with each other at ARI 0.32. Each cluster is also named by its majority Riot class to give an accuracy on the same scale as the baseline. Naming clusters uses the labels, so that accuracy is optimistic; ARI does not depend on the naming.
+
+\section{Experimental setup}
+\textbf{Metrics.} Accuracy on held-out champions for classification; ARI and majority-class accuracy for clustering. As a secondary metric, a prediction also counts as correct if it matches either of the champion's Riot tags (``either-tag'' accuracy). That metric is more lenient, so it is not comparable with the primary-tag floor.
+
+\textbf{Validation.} Stratified 5-fold cross-validation over champions, so each champion is entirely in training or test, repeated for seeds 0 to 9. Inside every training set, an inner stratified 5-fold cross-validation picks $k$ or $C$, and standardization is fitted on the training champions only \cite{cawley}. Averaging a champion's games and the lane adjustment use no labels, so they happen before splitting. There is no separate test set, because 166 champions are too few. All 10 seeds are reported, and all code uses fixed seeds.
+
+\textbf{Error bars.} Each champion's score is the fraction of seeds in which it was classified correctly out of fold. We resample the 166 champions 5{,}000 times \cite{efron} and report the 2.5th to 97.5th percentiles of the mean; differences use the paired per-champion difference, and we call a difference real only if its interval excludes zero. These intervals reflect which champions are in the data, not variation from refitting or re-clustering. The spread over seeds (standard deviation 0.008 to 0.027) is in the code output. For clustering, the ARI interval resamples champions with the clustering held fixed (2{,}000 resamples), and the shuffled reference permutes the class or lane labels across champions 1{,}000 times against the same clusters. For the classifiers, the shuffled-label reference runs the full nested pipeline on 100 shuffles with class sizes preserved, for the play stats, the lane-adjusted play stats and the base stats.
+
+\section{Results}
+\textbf{Baseline.} Figure~\ref{fig:res} and Table~\ref{tab:res} show the supervised results. On the 10 play stats, ridge (0.744) beats kNN (0.657); the paired difference of $+0.087$ has an interval that excludes zero. On all 23 stats the two tie ($-0.009$, $-0.043$ to $+0.025$). All are far above the largest-class guess (0.271). With 100 shuffled-label runs, the mean accuracy is 0.23 for kNN and 0.26 for ridge on the play stats, the 95th percentile is 0.28 for both and the maximum is 0.34; no shuffle reached the real accuracy (one-sided $p\approx0.01$, the smallest possible with 100 shuffles).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{fig1.png}
+\caption{Accuracy on held-out champions by input set and method. Bars are means over 10 seeds of stratified 5-fold CV; error bars are 95\% bootstrap intervals over champions; the grey band spans the shuffled-label mean (kNN) to the 95th percentile (ridge) on the play stats. Play stats beat the floor, the shuffled labels and base stats; a lane-only model comes close to them, and adjusting for lane lowers them.}
+\label{fig:res}
+\end{figure}
+
+\begin{table}[t]
+\caption{Accuracy on held-out champions ($N=166$): mean over 10 seeds with 95\% bootstrap intervals over champions. Primary-tag accuracy unless noted.}
+\label{tab:res}
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+ & 10 play stats & All 23 stats \\
+\midrule
+Largest-class guess & 0.271 [0.205, 0.337] & 0.271 [0.205, 0.337] \\
+kNN & 0.657 [0.595, 0.717] & 0.796 [0.742, 0.848] \\
+Ridge logistic & 0.744 [0.686, 0.799] & 0.805 [0.751, 0.858] \\
+Ridge, either-tag & 0.856 [0.808, 0.899] & 0.922 [0.888, 0.953] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Lane.} Table~\ref{tab:lane} reports the reference inputs. A ridge model that sees only lane shares reaches 0.660, and the play stats add $+0.084$ (interval $+0.007$ to $+0.160$), which barely excludes zero. For kNN the two tie ($+0.013$, $-0.055$ to $+0.081$). A large part of the class signal in the play stats is therefore consistent with lane. In the lane-adjusted sensitivity check, ridge falls to 0.544, a drop of $0.200$ ($-0.264$ to $-0.136$). That is above the 0.27 floor and above all 100 shuffled-label runs on the same lane-adjusted inputs (95th percentile 0.30, maximum 0.32), so some class signal survives the adjustment.
+
+\textbf{Base stats.} Base stats alone reach 0.644 with ridge and 0.640 with kNN, above their own shuffled-label runs (95th percentile 0.30, maximum 0.34). Play stats beat them with ridge ($+0.100$, $+0.025$ to $+0.176$) but tie with kNN ($+0.017$, $-0.055$ to $+0.087$). Adding the play stats to the base stats helps with both models (ridge $+0.136$, $+0.089$ to $+0.186$; kNN $+0.073$, $+0.031$ to $+0.118$), while adding the base stats to the play stats does not clearly help (ridge $+0.036$, $-0.022$ to $+0.096$; kNN $+0.057$, $-0.005$ to $+0.120$). In this sample, play stats carry class information that base stats lack. Base stats omit abilities, so this does not show that play adds information beyond a champion's full design; play stats may partly reflect abilities (a champion that heals, for example, takes damage without dying).
+
+\begin{table}[t]
+\caption{Reference inputs (primary-tag accuracy, same protocol as Table~\ref{tab:res}). The 10 play stats are the baseline input.}
+\label{tab:lane}
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Inputs & kNN & Ridge logistic \\
+\midrule
+Largest-class guess & 0.271 [0.205, 0.337] & 0.271 [0.205, 0.337] \\
+10 play stats & 0.657 [0.595, 0.717] & 0.744 [0.686, 0.799] \\
+Lane shares only & 0.644 [0.570, 0.712] & 0.660 [0.589, 0.728] \\
+Lane-adjusted play stats & 0.454 [0.395, 0.513] & 0.544 [0.477, 0.610] \\
+Base stats only & 0.640 [0.574, 0.706] & 0.644 [0.578, 0.708] \\
+Base stats + play stats & 0.713 [0.654, 0.770] & 0.780 [0.722, 0.833] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Clustering.} Table~\ref{tab:clu} shows the unsupervised results next to the supervised baselines. On the play stats, K-means with $k=6$ agrees with Riot's classes at ARI 0.24 (0.19 to 0.33) and Ward at 0.23, against shuffled-label 95th percentiles of at most 0.02. The same clusters agree about twice as strongly with each champion's main lane: 0.50 (0.42 to 0.61) for K-means and 0.40 for Ward, and 0.57 for K-means with $k=5$, the number of lanes. The class and lane intervals do not overlap, though this is not a paired test. The six K-means clusters are largely top lane (33 of 38 champions), jungle (25 of 27), support (21 of 21), bottom and middle together, and two mixed groups: the main unsupervised structure in the play stats is lane. Lane-adjusting the play stats removes it (ARI with lane 0.06) and lowers agreement with class to 0.12. Clustering on base stats shows the opposite pattern, 0.30 with class and 0.15 with lane; all 23 stats give 0.39 with class and 0.28 with lane. The silhouette choice $k=2$ gives ARI 0.11 with class, because two clusters can name at most two classes. Majority-class accuracy of the clusters stays below the supervised models (0.55 against 0.74 on the play stats, and the clustering figure is already optimistic).
+
+\begin{table}[t]
+\caption{Clustering against Riot's primary class and against each champion's main lane, with the supervised baselines for scale. ARI has a 95\% interval (champions resampled, clusters fixed); shuffled ARI has mean about 0 and 95th percentile at most 0.020. Majority-class accuracy is optimistic.}
+\label{tab:clu}
+\centering\small
+\begin{tabular}{llccc}
+\toprule
+Inputs & Method & ARI with class & ARI with main lane & Maj.\ acc. \\
+\midrule
+Play & Largest-class guess & -- & -- & 0.271 \\
+Play & kNN (supervised) & -- & -- & 0.657 \\
+Play & Ridge (supervised) & -- & -- & 0.744 \\
+Play & K-means $k=2$ (silh.) & 0.107 [0.071, 0.157] & 0.129 [0.081, 0.196] & 0.367 \\
+Play & K-means $k=6$ & 0.240 [0.194, 0.333] & 0.501 [0.417, 0.614] & 0.548 \\
+Play & Ward $k=6$ & 0.230 [0.171, 0.331] & 0.402 [0.328, 0.517] & 0.572 \\
+Lane-adj.\ play & K-means $k=6$ & 0.121 [0.094, 0.186] & 0.057 [0.038, 0.116] & 0.416 \\
+Base stats & K-means $k=6$ & 0.302 [0.244, 0.394] & 0.153 [0.112, 0.233] & 0.572 \\
+All 23 & K-means $k=6$ & 0.388 [0.324, 0.488] & 0.277 [0.204, 0.395] & 0.590 \\
+All 23 & Ward $k=6$ & 0.384 [0.313, 0.485] & 0.232 [0.165, 0.336] & 0.602 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig2.png}
+\caption{Left: confusion matrix for ridge logistic regression on the 10 play stats, row-normalized, averaged over 10 seeds; rows are Riot's primary class and columns the prediction. Right: champions on the first two principal components of the play stats (unitless component scores), colored by Riot's primary class. Supports separate; the other classes overlap.}
+\label{fig:cm}
+\end{figure}
+
+\textbf{Per class.} In the confusion matrix, Assassin recall is 0.54 (most errors go to Fighter, 0.21) and the other classes are between 0.66 and 0.87. Classes have only 16 to 45 champions, so we do not rank classes by small gaps; the one clear pattern is that Assassins are the least separable. Fighter has the highest recall (0.87) but is also the largest class, so part of that may reflect the models leaning toward it. Scoring against either tag raises ridge on the play stats from 0.74 to 0.86, so some errors come from the second tag. One concrete mismatch between label and play: the support cluster holds 14 of the 16 Supports and 6 Tanks (Alistar, Blitzcrank, Braum, Leona, Nautilus, Rell), each played in the support lane in 96 to 98\% of its games. By play they group with Supports; by label they are Tanks. Appendix~\ref{app:misfits} lists the 23 champions that ridge misclassifies in every seed. For 12 of them the prediction is their second Riot tag (Vladimir, Mage/Fighter, is predicted Fighter), and for 8 it is the most common class in their main lane (Nilah, a bottom-lane Fighter, is predicted Marksman); 17 fit at least one of these patterns and 6 fit neither.
+
+\section{Limitations}
+\textbf{Lane.} Per-champion averages mix lanes, and lane-only inputs already reach 0.66. The lane adjustment is a sensitivity check, not a causal separation of role from other factors: it divides by a lane mean over all champions, which also removes real differences between roles, and it leaves other factors such as rank and team composition untouched. Splitting champions by lane would shrink the games per champion and the number of classes with enough data. \textbf{Labels.} We use only the first tag, and 129 of 170 champions have two. \textbf{Inputs.} The \texttt{final\_*} stats mix design, level and items, so they are not play alone. Base stats leave out abilities, which define much of a class, so they are a weak stand-in for design; and play stats are partly shaped by design, so ``how champions play'' is not separate from how they are built. \textbf{Clustering.} Majority-class naming uses labels and is optimistic; the silhouette choice of $k=2$ caps its accuracy; the ARI intervals ignore re-clustering variance, and the comparison of class and lane agreement is not a paired test. \textbf{Sample.} One patch, one region, one rank mix, 166 champions and classes of 16 to 45; bootstrap intervals reflect which champions we have, not refit variance.
+
+\section{Conclusion}
+We asked whether Riot's classes match how champions play. In one patch of EUN ranked data, average play stats predict the primary class above the largest-class reference (0.74 [0.69, 0.80] against 0.27) and above champions' base stats (0.64). But a model that sees only lane shares reaches 0.66, and clusters found without labels follow lane (ARI 0.50) more than class (0.24). Under a lane-normalization sensitivity check, accuracy falls to 0.54, still above every shuffled-label run on those inputs, so some class signal survives it. Assassins are the least separable class, and tank supports group with Supports rather than Tanks. In this sample, the classes line up with play largely through the lanes they are played in, with a smaller signal that survives the lane adjustment. Open questions are whether ability-level design data or a per-lane analysis change this picture, and whether it holds in other patches and regions.
+
+\section*{Contributions}
+Etienne Lee worked alone and did all of the work: the question, data selection and licensing check, code, experiments, figures and writing.
+
+\subsubsection*{Acknowledgments}
+We used Claude (Anthropic) to draft the data pipeline, the experiment and plotting code, and to draft and edit this text, including suggesting related work. We ran all experiments locally; the question, the choice of controls and the conclusions are our own, and we checked the reported numbers and the cited sources.
+
+\small
+\begin{thebibliography}{99}
+\bibitem{kaggle} J.~Krasuski. League of Legends Ranked Match Data (Season 15, EUN). Kaggle dataset, CC BY-SA 4.0. \url{https://www.kaggle.com/datasets/jakubkrasuski/league-of-legends-ranked-match-data-season-15}
+\bibitem{riot} Riot Games. Data Dragon, \texttt{champion.json}, patch 15.3.1. \url{https://ddragon.leagueoflegends.com/cdn/15.3.1/data/en_US/champion.json}
+\bibitem{ong} H.~Y.~Ong, S.~Deolalikar and M.~Peng. Player behavior and optimal team composition for online multiplayer games. arXiv:1503.02230, 2015.
+\bibitem{eggert} C.~Eggert, M.~Herrlich, J.~Smeddinck and R.~Malaka. Classification of player roles in the team-based multi-player game Dota 2. In \emph{Entertainment Computing -- ICEC 2015}, LNCS 9353, 2015.
+\bibitem{demediuk} S.~Demediuk, P.~York, A.~Drachen, J.~A.~Walker et al. Role identification for accurate analysis in Dota 2. In \emph{Proc.\ AAAI Conference on Artificial Intelligence and Interactive Digital Entertainment (AIIDE)}, 15(1), 2019.
+\bibitem{rousseeuw} P.~J.~Rousseeuw. Silhouettes: a graphical aid to the interpretation and validation of cluster analysis. \emph{Journal of Computational and Applied Mathematics}, 20:53--65, 1987.
+\bibitem{hubert} L.~Hubert and P.~Arabie. Comparing partitions. \emph{Journal of Classification}, 2:193--218, 1985.
+\bibitem{cawley} G.~C.~Cawley and N.~L.~C.~Talbot. On over-fitting in model selection and subsequent selection bias in performance evaluation. \emph{Journal of Machine Learning Research}, 11:2079--2107, 2010.
+\bibitem{efron} B.~Efron. Bootstrap methods: another look at the jackknife. \emph{The Annals of Statistics}, 7(1):1--26, 1979.
+\bibitem{sklearn} F.~Pedregosa et al. Scikit-learn: Machine learning in Python. \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+\end{thebibliography}
+\normalsize
+
+\appendix
+\section{Champions never classified correctly}
+\label{app:misfits}
+Table~\ref{tab:misfits} lists the 23 of 166 champions that ridge logistic regression on the 10 play stats misclassifies out of fold in all 10 seeds (same runs as Table~\ref{tab:res}). The \emph{lane class} of a champion is the most common primary class among the other champions with the same main lane. The patterns are descriptive; with 23 champions we do not test them.
+
+\begin{table}[h]
+\caption{Champions misclassified in every seed by ridge on the play stats. ``Predicted'' is the most frequent out-of-fold prediction (seeds out of 10); ``Main lane'' gives the share of the champion's games in that lane. ``Pattern'' marks whether the prediction is the champion's second Riot tag and/or the lane class.}
+\label{tab:misfits}
+\centering\small
+\begin{tabular}{lllll}
+\toprule
+Champion & Riot tags & Predicted & Main lane & Pattern \\
+\midrule
+Vladimir & Mage/Fighter & Fighter (10/10) & Middle (62\%) & second tag \\
+Master Yi & Assassin/Fighter & Fighter (10/10) & Jungle (99\%) & second tag, lane class \\
+Teemo & Marksman/Mage & Mage (10/10) & Top (79\%) & second tag \\
+Karthus & Mage & Marksman (10/10) & Jungle (69\%) & -- \\
+Cho'Gath & Tank/Mage & Fighter (10/10) & Top (74\%) & lane class \\
+Karma & Mage/Support & Support (10/10) & Support (83\%) & second tag, lane class \\
+Taric & Support/Tank & Tank (10/10) & Support (98\%) & second tag \\
+Swain & Mage/Support & Tank (10/10) & Support (49\%) & -- \\
+Malphite & Tank/Mage & Mage (10/10) & Top (82\%) & second tag \\
+Elise & Assassin/Mage & Mage (10/10) & Support (66\%) & second tag \\
+Rumble & Fighter/Mage & Mage (10/10) & Top (89\%) & second tag \\
+Cassiopeia & Mage & Fighter (10/10) & Middle (67\%) & -- \\
+Pantheon & Fighter/Assassin & Assassin (10/10) & Support (33\%) & second tag \\
+Ezreal & Marksman/Mage & Mage (10/10) & Bottom (97\%) & second tag \\
+Kindred & Marksman & Fighter (10/10) & Jungle (99\%) & lane class \\
+Ekko & Assassin/Mage & Fighter (10/10) & Jungle (52\%) & lane class \\
+Rell & Tank/Support & Support (10/10) & Support (98\%) & second tag, lane class \\
+Vex & Mage & Marksman (10/10) & Middle (95\%) & -- \\
+Nilah & Fighter/Assassin & Marksman (10/10) & Bottom (98\%) & lane class \\
+Sylas & Mage/Assassin & Assassin (9/10) & Middle (76\%) & second tag \\
+Kayle & Mage/Marksman & Fighter (8/10) & Top (74\%) & lane class \\
+Jarvan IV & Fighter/Tank & Mage (6/10) & Jungle (96\%) & -- \\
+Jayce & Marksman/Fighter & Mage (5/10) & Top (80\%) & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
